@@ -74,13 +74,13 @@ export function colourAt(x, z, height, slope) {
   const tint = quadTint(x, z);
   let colour;
   if (height < WORLD.waterLevel + 1.2) colour = [203, 185, 138]; // sand along the water
-  else if (slope > 0.78) colour = [138, 131, 120]; // exposed rock on the steepest faces
+  else if (slope > 0.78) colour = [141, 132, 118]; // exposed rock on the steepest faces
   else if (height > 640) colour = [244, 247, 245]; // snow
-  else if (height > 520) colour = [164, 154, 136]; // scree
-  else if (height > 210) colour = [62, 112, 49]; // high forest
+  else if (height > 520) colour = [167, 157, 135]; // scree
+  else if (height > 210) colour = [52, 116, 42]; // high forest
   else {
     const meadow = valueNoise(x * 1.7, z * 1.7, 130);
-    colour = meadow > 0.55 ? [121, 168, 75] : [93, 146, 64]; // meadow / grass patchwork
+    colour = meadow > 0.55 ? [114, 172, 64] : [82, 150, 56]; // meadow / grass patchwork
   }
   const shade = 1 - slope * 0.25;
   const r = Math.min(255, Math.round(colour[0] * tint * shade));
@@ -89,7 +89,7 @@ export function colourAt(x, z, height, slope) {
   return `rgb(${r},${g},${b})`;
 }
 
-/** Deterministic scenery: trees on gentle green slopes, a village by the river, high clouds. */
+/** Deterministic scenery: trees on gentle green slopes, a village by the river with its church, high clouds. */
 export function createScenery(seed) {
   const random = createRandom(seed ^ 0x51ab3);
   const trees = [];
@@ -106,11 +106,16 @@ export function createScenery(seed) {
   const houses = [];
   const villageX = riverCentreX(-260) + 95;
   const villageZ = -260;
+  // The village church stands at the near edge of the village, clear of the houses:
+  // its tower is the landmark a pilot picks out on the return leg.
+  const church = { x: riverCentreX(-260) + 78, z: -218, rot: 0.35 };
+  church.y = heightAt(church.x, church.z);
   const wallTones = ['#e8dcc3', '#dfc9a8', '#e3e0d5', '#d9b48c', '#efe6d0'];
   const roofTones = ['#9c4a32', '#7a4a35', '#a8573c', '#6e4433'];
   for (let i = 0; i < 16; i += 1) {
     const x = villageX + (random() * 2 - 1) * 120;
     const z = villageZ + (random() * 2 - 1) * 150;
+    if (Math.hypot(x - church.x, z - church.z) < 30) continue; // keep the church clear
     houses.push({
       x, z, y: heightAt(x, z),
       rot: random() * Math.PI,
@@ -138,5 +143,5 @@ export function createScenery(seed) {
       drift: 1.2 + random() * 1.6,
     });
   }
-  return { trees, houses, clouds };
+  return { trees, houses, clouds, church };
 }

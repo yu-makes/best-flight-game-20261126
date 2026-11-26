@@ -45,8 +45,11 @@ export function createRenderer3d(context, width, height) {
     return out;
   }
 
-  /** Queue one world-space polygon (array of {x,y,z}) filled with a CSS colour. */
-  function addPolygon(points, colour, alpha = 1) {
+  /** Queue one world-space polygon (array of {x,y,z}) filled with a CSS colour.
+   *  depthBias pulls the polygon that many metres nearer in the painter's sort:
+   *  for surfaces that lie on the ground (the river) whose neighbours' centroids
+   *  would otherwise win the sort and paint over them in patches. */
+  function addPolygon(points, colour, alpha = 1, depthBias = 0) {
     if (!cam || points.length < 3) return;
     let cameraPoly = points.map(toCameraSpace);
     if (cameraPoly.some((p) => p.z < NEAR)) {
@@ -56,7 +59,7 @@ export function createRenderer3d(context, width, height) {
     let depth = 0;
     for (const p of cameraPoly) depth += p.z;
     depth /= cameraPoly.length;
-    queue.push({ screen: cameraPoly.map(project), colour, alpha, depth });
+    queue.push({ screen: cameraPoly.map(project), colour, alpha, depth: depth - depthBias });
   }
 
   /** Queue a thick glowing ring: a torus band built from segments around a centre. */

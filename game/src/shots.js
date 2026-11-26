@@ -1,7 +1,7 @@
 // The screenshot scenes behind ?shot=1..4. Each places the plane, the course and the
 // camera in a real mid-sortie state — staged by hand, rendered by the game's own frame
 // code — so a capture is exactly what a player would see at that moment of the flight.
-import { RUNWAY, valleyCentreX } from './terrain.js';
+import { RUNWAY } from './terrain.js';
 import { LANDING_PERFECT } from './course.js';
 
 /** Point the flight state at a target: heading and a slight intercept course. */
@@ -66,18 +66,17 @@ export function stageShot(name, flight, course) {
     flight.propAngle = 0.4;
     return 'complete';
   }
-  // Scene 1, the cover: mid-valley, the second ring lit ahead, the river below.
+  // Scene 1, the cover: closer to the second ring so it fills the frame, the plane
+  // in a gentle bank as it lines up, the river running below.
   flyRings(course, 1);
   course.time = 34;
   const ring = course.rings[1];
-  flight.pos = { x: ring.x - 30, y: ring.y + 16, z: ring.z + 185 };
+  flight.pos = { x: ring.x - 58, y: ring.y + 12, z: ring.z + 118 };
   aimAt(flight, ring.x, ring.z);
-  flight.roll = 0.14;
+  flight.roll = 0.3;
   flight.pitch = -0.02;
   flight.speed = 52;
   flight.throttle = 0.7;
   flight.fuel = 84;
-  flight.pos.x = valleyCentreX(flight.pos.z) + 66;
-  aimAt(flight, ring.x, ring.z);
   return 'play';
 }

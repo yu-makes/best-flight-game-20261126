@@ -7,8 +7,8 @@ import { RUNWAY, channelFloor, colourAt, createScenery, heightAt, riverCentreX }
 import { latticeHash } from './random.js';
 import { normalise, shade } from './render3d.js';
 
-/** The sun's direction, shared with the aircraft shading. */
-export const SUN_DIRECTION = normalise({ x: -0.45, y: 0.75, z: -0.4 });
+/** The sun's direction, shared with the aircraft shading. Low and warm: late afternoon. */
+export const SUN_DIRECTION = normalise({ x: -0.52, y: 0.5, z: -0.42 });
 
 /** Build every static polygon set once: terrain quads, river, runway and mountains. */
 export function createWorld(seed) {
@@ -57,29 +57,51 @@ function buildTerrainQuads() {
 }
 
 function buildRiverQuads() {
-  // The ribbon floats just above the channel's smooth bed profile, sampled every 30 m,
-  // so the river runs continuously down the valley instead of dipping under its banks.
+  // The ribbon floats just above the channel's smooth bed profile, sampled every 12 m
+  // so it runs as one smooth reflective band down the valley: a deep blue body, a pale
+  // sheen down its centre (no separate stripe to break into dashes) and soft pale edges
+  // where the water meets the banks.
   const quads = [];
-  const step = 30;
+  const step = 12;
   for (let z = -WORLD.size; z < WORLD.size; z += step) {
     const cx0 = riverCentreX(z);
     const cx1 = riverCentreX(z + step);
     const y0 = channelFloor(z) + 0.4;
     const y1 = channelFloor(z + step) + 0.4;
+    // A slow brightness swell along the river's length, like light catching reaches.
+    // The sortBias values stack the ribbons (body < edges < sheen) and pull the whole
+    // river ahead of the bank quads whose centroids would otherwise paint over it.
+    const glow = 0.96 + 0.07 * (0.5 + 0.5 * Math.sin(z * 0.004 + 1.3));
     quads.push({
       pts: [
-        { x: cx0 - 22, y: y0, z }, { x: cx0 + 22, y: y0, z },
-        { x: cx1 + 22, y: y1, z: z + step }, { x: cx1 - 22, y: y1, z: z + step },
+        { x: cx0 - 21, y: y0, z }, { x: cx0 + 21, y: y0, z },
+        { x: cx1 + 21, y: y1, z: z + step }, { x: cx1 - 21, y: y1, z: z + step },
       ],
-      colour: '#2e6da8',
+      colour: shade([58, 124, 174], glow),
+      sortBias: 26,
     });
     quads.push({
       pts: [
-        { x: cx0 - 4, y: y0 + 0.06, z }, { x: cx0 + 4, y: y0 + 0.06, z },
-        { x: cx1 + 4, y: y1 + 0.06, z: z + step }, { x: cx1 - 4, y: y1 + 0.06, z: z + step },
+        { x: cx0 - 8, y: y0 + 0.07, z }, { x: cx0 + 8, y: y0 + 0.07, z },
+        { x: cx1 + 8, y: y1 + 0.07, z: z + step }, { x: cx1 - 8, y: y1 + 0.07, z: z + step },
       ],
-      colour: '#4d8ac2',
+      colour: shade([111, 163, 204], glow),
+      sortBias: 30,
     });
+    for (const side of [-1, 1]) {
+      const inner0 = cx0 + side * 21;
+      const outer0 = cx0 + side * 26;
+      const inner1 = cx1 + side * 21;
+      const outer1 = cx1 + side * 26;
+      quads.push({
+        pts: [
+          { x: inner0, y: y0 - 0.05, z }, { x: outer0, y: y0 - 0.05, z },
+          { x: outer1, y: y1 - 0.05, z: z + step }, { x: inner1, y: y1 - 0.05, z: z + step },
+        ],
+        colour: '#93bcd8',
+        sortBias: 28,
+      });
+    }
   }
   return quads;
 }
@@ -121,40 +143,67 @@ function buildRunwayQuads() {
 
 function buildMountainFaces() {
   // A hazy plain stretching past the valley's edge, so the world never shows sky
-  // below the horizon, and a continuous jagged ridge ringing the whole world.
+  // below the horizon, then three layered ridge rings: each farther ring stands
+  // taller and melts further into the horizon haze (atmospheric perspective), so
+  // the skyline reads as real mountain ranges instead of one flat grey wall. The
+  // nearest ring is green-grey rock; snow caps the highest peaks of every ring.
   const faces = [];
-  const apron = 4200;
+  const apron = 5600;
   faces.push({
     pts: [
       { x: -apron, y: 29, z: -apron }, { x: apron, y: 29, z: -apron },
       { x: apron, y: 29, z: apron }, { x: -apron, y: 29, z: apron },
     ],
-    colour: '#8aa894',
+    colour: '#a2b096',
   });
-  const segments = 48;
-  const peaks = [];
-  for (let i = 0; i <= segments; i += 1) {
-    const a = (i / segments) * Math.PI * 2;
-    const height = 430 + latticeHash(i, 77) * 330;
-    peaks.push({
-      base: { x: Math.cos(a) * 2580, y: -40, z: Math.sin(a) * 2580 },
-      peak: { x: Math.cos(a) * 2400, y: height, z: Math.sin(a) * 2400 },
-      height,
-    });
-  }
-  for (let i = 0; i < segments; i += 1) {
-    const a = peaks[i];
-    const b = peaks[i + 1];
-    const colour = i % 2 ? '#7d90a6' : '#72869c';
-    faces.push({ pts: [a.base, a.peak, b.base], colour });
-    faces.push({ pts: [a.peak, b.peak, b.base], colour });
-    if (a.height > 610) {
-      const left = lerpPoint(a.base, a.peak, 0.8);
-      const right = lerpPoint(b.base, a.peak, 0.8);
-      faces.push({ pts: [left, a.peak, right], colour: '#e9eff1' });
+  const HAZE = [198, 210, 203];
+  const layers = [
+    { baseRadius: 2560, peakRadius: 2400, segments: 72, seed: 77, min: 350, spread: 330, colour: [102, 122, 108], haze: 0.12, snowLine: 545 },
+    { baseRadius: 3380, peakRadius: 3240, segments: 56, seed: 131, min: 470, spread: 390, colour: [116, 136, 140], haze: 0.38, snowLine: 640 },
+    { baseRadius: 4480, peakRadius: 4360, segments: 44, seed: 197, min: 580, spread: 470, colour: [138, 158, 160], haze: 0.62, snowLine: 760 },
+  ];
+  const SNOW = [240, 244, 242];
+  for (const layer of layers) {
+    const peaks = [];
+    for (let i = 0; i <= layer.segments; i += 1) {
+      const a = (i / layer.segments) * Math.PI * 2;
+      const height = layer.min + latticeHash(i % layer.segments, layer.seed) * layer.spread;
+      peaks.push({
+        base: { x: Math.cos(a) * layer.baseRadius, y: -40, z: Math.sin(a) * layer.baseRadius },
+        peak: { x: Math.cos(a) * layer.peakRadius, y: height, z: Math.sin(a) * layer.peakRadius },
+        height,
+      });
+    }
+    const baseColour = mixColour(layer.colour, HAZE, layer.haze);
+    const snowColour = rgbString(mixColour(SNOW, HAZE, layer.haze));
+    for (let i = 0; i < layer.segments; i += 1) {
+      const a = peaks[i];
+      const b = peaks[i + 1];
+      // Each segment gets a lit face and a shadowed face, like a real ridge's two slopes.
+      const tone = 0.9 + latticeHash(i, layer.seed + 9) * 0.2;
+      faces.push({ pts: [a.base, a.peak, b.base], colour: rgbString(scaleColour(baseColour, tone)) });
+      faces.push({ pts: [a.peak, b.peak, b.base], colour: rgbString(scaleColour(baseColour, tone * 0.9)) });
+      if (a.height > layer.snowLine) {
+        const left = lerpPoint(a.base, a.peak, 0.8);
+        const right = lerpPoint(b.base, a.peak, 0.8);
+        faces.push({ pts: [left, a.peak, right], colour: snowColour });
+      }
     }
   }
   return faces;
+}
+
+/** Blend two [r, g, b] colours: t = 0 keeps the first, t = 1 the second. */
+function mixColour([r, g, b], [r2, g2, b2], t) {
+  return [r + (r2 - r) * t, g + (g2 - g) * t, b + (b2 - b) * t];
+}
+
+function scaleColour([r, g, b], factor) {
+  return [r * factor, g * factor, b * factor];
+}
+
+function rgbString([r, g, b]) {
+  return `rgb(${Math.round(r)},${Math.round(g)},${Math.round(b)})`;
 }
 
 function lerpPoint(a, b, t) {
@@ -164,11 +213,12 @@ function lerpPoint(a, b, t) {
 /** Paint the sky gradient and the sun (screen space, before the 3D flush). */
 export function drawSkyAndSun(context, renderer, cameraPos, width, height) {
   const gradient = context.createLinearGradient(0, 0, 0, height);
-  gradient.addColorStop(0, '#274f86');
-  gradient.addColorStop(0.45, '#5f93c4');
-  gradient.addColorStop(0.72, '#a8c8e2');
-  gradient.addColorStop(0.8, '#d9e6ee');
-  gradient.addColorStop(1, '#c8d8de');
+  gradient.addColorStop(0, '#2b4d84');
+  gradient.addColorStop(0.35, '#5d8fc2');
+  gradient.addColorStop(0.55, '#a9c6dc');
+  gradient.addColorStop(0.68, '#e6dec2');
+  gradient.addColorStop(0.82, '#ecdfc2');
+  gradient.addColorStop(1, '#ddd0b2');
   context.fillStyle = gradient;
   context.fillRect(0, 0, width, height);
   const sunPoint = renderer.projectPoint({
@@ -177,15 +227,15 @@ export function drawSkyAndSun(context, renderer, cameraPos, width, height) {
     z: cameraPos.z + SUN_DIRECTION.z * 2600,
   });
   if (sunPoint) {
-    const glow = context.createRadialGradient(sunPoint.x, sunPoint.y, 4, sunPoint.x, sunPoint.y, 130);
-    glow.addColorStop(0, 'rgba(255,244,200,0.95)');
-    glow.addColorStop(0.25, 'rgba(255,236,170,0.55)');
-    glow.addColorStop(1, 'rgba(255,236,170,0)');
+    const glow = context.createRadialGradient(sunPoint.x, sunPoint.y, 4, sunPoint.x, sunPoint.y, 150);
+    glow.addColorStop(0, 'rgba(255,242,196,0.95)');
+    glow.addColorStop(0.25, 'rgba(255,232,160,0.55)');
+    glow.addColorStop(1, 'rgba(255,232,160,0)');
     context.fillStyle = glow;
-    context.fillRect(sunPoint.x - 130, sunPoint.y - 130, 260, 260);
-    context.fillStyle = '#fff6d8';
+    context.fillRect(sunPoint.x - 150, sunPoint.y - 150, 300, 300);
+    context.fillStyle = '#ffedb5';
     context.beginPath();
-    context.arc(sunPoint.x, sunPoint.y, 17, 0, Math.PI * 2);
+    context.arc(sunPoint.x, sunPoint.y, 19, 0, Math.PI * 2);
     context.fill();
   }
 }
@@ -198,10 +248,11 @@ export function drawScene(renderer, world, cameraPos, time) {
     if (Math.abs(quad.cx - cameraPos.x) > view || Math.abs(quad.cz - cameraPos.z) > view) continue;
     renderer.addPolygon(quad.pts, quad.colour);
   }
-  for (const quad of world.riverQuads) renderer.addPolygon(quad.pts, quad.colour);
+  for (const quad of world.riverQuads) renderer.addPolygon(quad.pts, quad.colour, 1, quad.sortBias ?? 0);
   for (const quad of world.runwayQuads) renderer.addPolygon(quad.pts, quad.colour);
   drawTrees(renderer, world.scenery.trees, cameraPos);
   drawHouses(renderer, world.scenery.houses, cameraPos);
+  drawChurch(renderer, world.scenery.church, cameraPos);
 }
 
 function drawTrees(renderer, trees, cameraPos) {
@@ -262,16 +313,84 @@ function drawHouses(renderer, houses, cameraPos) {
 }
 
 /**
+ * The village church: the valley's one landmark — a long whitewashed nave under a
+ * steep roof, and a tall tower capped with a slate spire and a small gilded cross.
+ * It stands several times taller than the houses, so it reads from across the valley.
+ */
+function drawChurch(renderer, church, cameraPos) {
+  if (!church) return;
+  if (Math.abs(church.x - cameraPos.x) > 1200 || Math.abs(church.z - cameraPos.z) > 1200) return;
+  const cos = Math.cos(church.rot);
+  const sin = Math.sin(church.rot);
+  const place = (lx, ly, lz) => ({
+    x: church.x + lx * cos - lz * sin,
+    y: church.y + ly,
+    z: church.z + lx * sin + lz * cos,
+  });
+  // One box with an optional gabled roof; returns its eight corners.
+  const buildBox = (cx, cz, hw, hd, h, wall, roof, roofRise) => {
+    const c = [
+      place(cx - hw, 0, cz - hd), place(cx + hw, 0, cz - hd), place(cx + hw, 0, cz + hd), place(cx - hw, 0, cz + hd),
+      place(cx - hw, h, cz - hd), place(cx + hw, h, cz - hd), place(cx + hw, h, cz + hd), place(cx - hw, h, cz + hd),
+    ];
+    const wallShades = [1, 0.78, 0.92, 0.68];
+    for (let side = 0; side < 4; side += 1) {
+      const a = c[side];
+      const b = c[(side + 1) % 4];
+      const aTop = c[4 + side];
+      const bTop = c[4 + ((side + 1) % 4)];
+      renderer.addPolygon([a, b, bTop, aTop], shade(hexToRgb(wall), wallShades[side]));
+    }
+    if (roofRise > 0) {
+      const r0 = place(cx - hw - 0.7, h + roofRise, cz);
+      const r1 = place(cx + hw + 0.7, h + roofRise, cz);
+      renderer.addPolygon([c[4], c[5], r1, r0], shade(hexToRgb(roof), 1));
+      renderer.addPolygon([c[7], c[6], r1, r0], shade(hexToRgb(roof), 0.8));
+      renderer.addPolygon([c[5], c[6], r1], shade(hexToRgb(wall), 0.9));
+      renderer.addPolygon([c[7], c[4], r0], shade(hexToRgb(wall), 0.85));
+    }
+    return c;
+  };
+  buildBox(2, 0, 8, 4.6, 7, '#f2ead8', '#7a4630', 4.6); // the nave
+  const towerTop = buildBox(-8.5, 0, 2.9, 2.9, 19, '#f6efdd', '#7a4630', 0); // the tower
+  const apex = place(-8.5, 27.5, 0);
+  for (let side = 0; side < 4; side += 1) {
+    renderer.addPolygon(
+      [towerTop[4 + side], towerTop[4 + ((side + 1) % 4)], apex],
+      shade([69, 75, 84], side % 2 ? 0.85 : 1),
+    );
+  }
+  // A small gilded cross above the spire.
+  renderer.addPolygon([place(-8.65, 27.4, 0), place(-8.35, 27.4, 0), place(-8.35, 29.6, 0), place(-8.65, 29.6, 0)], '#e6b84f');
+  renderer.addPolygon([place(-9.15, 28.6, 0), place(-7.85, 28.6, 0), place(-7.85, 28.85, 0), place(-9.15, 28.85, 0)], '#e6b84f');
+}
+
+/**
  * Clouds as soft screen-space billboards, painted after the 3D flush: each is a cluster
  * of overlapping ellipses, white on top with a grey shaded belly, drifting slowly east.
  * They live high above the terrain, so painting them over the scene reads correctly.
  */
 export function drawCloudBillboards(context, renderer, clouds, time, width, height) {
-  const sorted = clouds
-    .map((cloud) => {
-      const centre = { x: ((cloud.x + time * cloud.drift + 1900) % 3800) - 1900, y: cloud.y, z: cloud.z };
-      return { cloud, centre, projected: renderer.projectPoint(centre) };
-    })
+  const placed = clouds.map((cloud) => {
+    const centre = { x: ((cloud.x + time * cloud.drift + 1900) % 3800) - 1900, y: cloud.y, z: cloud.z };
+    return { cloud, centre, projected: renderer.projectPoint(centre) };
+  });
+  // Soft shadows first: each cloud throws a faint dark patch on the ground below,
+  // shifted away from the low sun, drifting east with its cloud.
+  for (const { cloud, centre } of placed) {
+    const ground = renderer.projectPoint({ x: centre.x + 150, y: 30, z: centre.z + 115 });
+    if (!ground) continue;
+    const r = cloud.size * ground.scale * 1.3;
+    if (r < 12 || r > 300) continue;
+    if (ground.x < -r || ground.x > width + r || ground.y < -r || ground.y > height + r) continue;
+    context.save();
+    context.fillStyle = 'rgba(28,44,32,0.13)';
+    context.beginPath();
+    context.ellipse(ground.x, ground.y, r, r * 0.42, 0, 0, Math.PI * 2);
+    context.fill();
+    context.restore();
+  }
+  const sorted = placed
     .filter((entry) => entry.projected)
     // Farthest (smallest scale) first, so nearer clouds overlap farther ones.
     .sort((a, b) => a.projected.scale - b.projected.scale);
@@ -281,11 +400,11 @@ export function drawCloudBillboards(context, renderer, clouds, time, width, heig
     const { x, y } = projected;
     if (x < -r || x > width + r || y < 0 || y > height + r) continue;
     context.save();
-    context.fillStyle = 'rgba(176,192,206,0.4)';
+    context.fillStyle = 'rgba(192,182,168,0.38)';
     context.beginPath();
     context.ellipse(x, y + r * 0.16, r * 0.92, r * 0.28, 0, 0, Math.PI * 2);
     context.fill();
-    context.fillStyle = 'rgba(255,255,255,0.88)';
+    context.fillStyle = 'rgba(255,250,240,0.9)';
     for (const puff of [[0, 0, 1], [-0.52, 0.1, 0.7], [0.55, 0.08, 0.74], [-0.18, -0.18, 0.62], [0.3, -0.15, 0.58]]) {
       context.beginPath();
       context.ellipse(x + puff[0] * r, y + puff[1] * r, r * puff[2], r * puff[2] * 0.38, 0, 0, Math.PI * 2);

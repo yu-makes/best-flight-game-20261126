@@ -48,6 +48,12 @@ function buildAirframe() {
     pts: [{ x: -0.62, y: 0.88, z: -1.9 }, { x: 0.62, y: 0.88, z: -1.9 }, { x: 0.58, y: 0.8, z: -0.5 }, { x: -0.58, y: 0.8, z: -0.5 }],
     colour: GLASS,
   });
+  // The sun's glint on the canopy: a bright pane laid just over the glass on the
+  // sunward half, drawn unshaded so it flashes even in a still frame.
+  faces.push({
+    pts: [{ x: -0.6, y: 0.905, z: -1.86 }, { x: -0.08, y: 0.905, z: -1.86 }, { x: -0.08, y: 0.845, z: -0.95 }, { x: -0.58, y: 0.85, z: -0.95 }],
+    colour: [216, 236, 246], glow: true,
+  });
   // Main wing (high, slight chord) with red tips, and the tailplane.
   faces.push({ pts: [{ x: -5.6, y: 0.92, z: -1.6 }, { x: 5.6, y: 0.92, z: -1.6 }, { x: 5.6, y: 0.92, z: 0.6 }, { x: -5.6, y: 0.92, z: 0.6 }], colour: CREAM });
   faces.push({ pts: [{ x: -5.6, y: 0.86, z: -1.6 }, { x: -4.7, y: 0.86, z: -1.6 }, { x: -4.7, y: 0.86, z: 0.6 }, { x: -5.6, y: 0.86, z: 0.6 }], colour: RED });
@@ -90,7 +96,7 @@ function toWorld(flight, basis, local) {
   };
 }
 
-const SUN = normalise({ x: -0.45, y: 0.75, z: -0.4 });
+const SUN = normalise({ x: -0.52, y: 0.5, z: -0.42 });
 
 /** Queue every aircraft polygon into the renderer, flat-shaded against the sun. */
 export function drawAircraft(renderer, flight) {
@@ -111,21 +117,28 @@ export function drawAircraft(renderer, flight) {
   drawPropeller(renderer, flight, basis);
 }
 
-/** The propeller: two blades at the current angle, a spinner, and a translucent blur disc. */
+/** The propeller: blades that fade as it spins up, a spinner, and a translucent blur disc. */
 function drawPropeller(renderer, flight, basis) {
   const hub = { x: 0, y: 0, z: -4.55 };
   const angle = flight.propAngle;
+  // How fast the prop is turning: throttle, plus windmilling from the airflow.
+  const rpm = Math.min(1, flight.throttle + flight.speed / 220);
   for (const flip of [0, Math.PI]) {
     const a = angle + flip;
     const tip = { x: Math.cos(a) * 1.85, y: Math.sin(a) * 1.85, z: -4.55 };
     const baseA = { x: Math.cos(a + 1.35) * 0.34, y: Math.sin(a + 1.35) * 0.34, z: -4.55 };
     const baseB = { x: Math.cos(a - 1.35) * 0.34, y: Math.sin(a - 1.35) * 0.34, z: -4.55 };
-    renderer.addPolygon([hub, baseA, tip, baseB].map((p) => toWorld(flight, basis, p)), shade(DARK, 1));
+    renderer.addPolygon([hub, baseA, tip, baseB].map((p) => toWorld(flight, basis, p)), shade(DARK, 1), 1 - 0.3 * rpm);
   }
-  const disc = [];
-  for (let i = 0; i < 14; i += 1) {
-    const a = (i / 14) * Math.PI * 2;
-    disc.push(toWorld(flight, basis, { x: Math.cos(a) * 1.85, y: Math.sin(a) * 1.85, z: -4.6 }));
-  }
-  renderer.addPolygon(disc, 'rgb(210,215,220)', 0.16);
+  // Two nested blur discs sell the spin; parked with the engine off they all but vanish.
+  const disc = (radius, z, alpha) => {
+    const points = [];
+    for (let i = 0; i < 14; i += 1) {
+      const a = (i / 14) * Math.PI * 2;
+      points.push(toWorld(flight, basis, { x: Math.cos(a) * radius, y: Math.sin(a) * radius, z }));
+    }
+    renderer.addPolygon(points, 'rgb(215,220,224)', alpha);
+  };
+  disc(1.85, -4.62, 0.04 + 0.18 * rpm);
+  disc(1.3, -4.58, 0.03 + 0.1 * rpm);
 }

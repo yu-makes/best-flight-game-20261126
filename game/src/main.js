@@ -58,9 +58,9 @@ function chaseCamera(snap, override) {
   if (override) return override;
   const fwd = headingVector(flight.heading, flight.pitch * 0.55);
   const desired = {
-    x: flight.pos.x - fwd.x * 26,
-    y: flight.pos.y - fwd.y * 26 + 9,
-    z: flight.pos.z - fwd.z * 26,
+    x: flight.pos.x - fwd.x * 22,
+    y: flight.pos.y - fwd.y * 22 + 6.8,
+    z: flight.pos.z - fwd.z * 22,
   };
   const groundBelow = desired.y;
   if (groundBelow < 4) desired.y = 4;
@@ -139,11 +139,11 @@ function runShot(name) {
     // aimed so it sits in the clear band between the debrief panel and the instruments.
     const back = headingVector(flight.heading + 2.45, 0);
     const position = {
-      x: flight.pos.x - back.x * 30 - 14,
-      y: flight.pos.y + 4.5,
-      z: flight.pos.z - back.z * 30,
+      x: flight.pos.x - back.x * 26 - 12,
+      y: flight.pos.y + 5.5,
+      z: flight.pos.z - back.z * 26,
     };
-    const target = { x: flight.pos.x, y: flight.pos.y + 10, z: flight.pos.z };
+    const target = { x: flight.pos.x, y: flight.pos.y + 9, z: flight.pos.z };
     renderFrame(SCREEN_COMPLETE, 12, { position, target, roll: 0 });
   } else if (name === '3') {
     // The banked turn: a rear three-quarter camera, offset to the high wing's side,
@@ -151,14 +151,14 @@ function runShot(name) {
     const fwd = headingVector(flight.heading, flight.pitch);
     const right = { x: Math.cos(flight.heading), y: 0, z: Math.sin(flight.heading) };
     const position = {
-      x: flight.pos.x - fwd.x * 30 + right.x * 8,
-      y: flight.pos.y - fwd.y * 30 + 7.5,
-      z: flight.pos.z - fwd.z * 30 + right.z * 8,
+      x: flight.pos.x - fwd.x * 25 + right.x * 7,
+      y: flight.pos.y - fwd.y * 25 + 6.8,
+      z: flight.pos.z - fwd.z * 25 + right.z * 7,
     };
     const target = {
-      x: flight.pos.x + fwd.x * 50,
-      y: flight.pos.y + fwd.y * 50 + 1,
-      z: flight.pos.z + fwd.z * 50,
+      x: flight.pos.x + fwd.x * 46,
+      y: flight.pos.y + fwd.y * 46 + 1,
+      z: flight.pos.z + fwd.z * 46,
     };
     renderFrame('shot', 12, { position, target, roll: flight.roll * 0.45 });
   } else {
