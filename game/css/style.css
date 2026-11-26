@@ -1,0 +1,29 @@
+/* Valley Wings page shell: the canvas fills the window, the page itself never scrolls,
+   and the screen-reader status line is present but invisible. All game art is drawn on
+   the canvas by the game's own code; this sheet only lays out the page. */
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #0d2b52;
+}
+
+#game {
+  position: fixed;
+  inset: 0;
+  display: block;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+/* Read aloud, never shown: the status line screen readers announce. */
+#status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
