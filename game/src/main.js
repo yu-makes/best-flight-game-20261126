@@ -1,20 +1,23 @@
 // Valley Wings: boot, the frame loop and the screen state machine. The world advances in
 // fixed 1/60 s steps (several in a slow frame, none in a fast one); the renderer paints
-// sky, valley, rings, aircraft, instruments and HUD each frame. Screens: title, play,
-// paused, crash and complete. ?shot=1..4 stages a screenshot scene instead of the loop
-// and sets window.__shotReady once it has painted.
+// sky, valley, rings, aircraft, instruments and HUD each frame. Screens: the mission-
+// select menu (three sorties), play, paused, crash and complete. ?shot=1..4 stages a
+// screenshot scene instead of the loop and sets window.__shotReady once it has painted.
 import { STEP } from './config.js';
 import { createWorld, drawCloudBillboards, drawRings, drawScene, drawSkyAndSun } from './world.js';
 import { createRenderer3d, headingVector } from './render3d.js';
 import { createFlight, stepFlight, stepGroundRoll, EVENT_LIFTOFF, EVENT_TOUCHDOWN } from './flight.js';
-import { createCourse, judgeTouchdown, sortieComplete, updateCourse, LANDING_CRASH } from './course.js';
+import { createCourse, judgeTouchdown, sortieComplete, updateCourse, LANDING_CRASH, MODES } from './course.js';
 import { drawAircraft } from './aircraft.js';
 import { drawInstruments } from './instruments.js';
 import { drawHud } from './hud.js';
-import { ACTION_CONFIRM, ACTION_PAUSE, ACTION_RESTART, createInput } from './input.js';
 import {
-  SCREEN_COMPLETE, SCREEN_CRASH, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE,
-  drawCompleteScreen, drawCrashScreen, drawPausedScreen, drawTitleScreen,
+  ACTION_CONFIRM, ACTION_MODE_1, ACTION_MODE_2, ACTION_MODE_3, ACTION_NEXT,
+  ACTION_PAUSE, ACTION_PREV, ACTION_RESTART, createInput,
+} from './input.js';
+import {
+  SCREEN_COMPLETE, SCREEN_CRASH, SCREEN_MENU, SCREEN_PAUSED, SCREEN_PLAY,
+  drawCompleteScreen, drawCrashScreen, drawMenuScreen, drawPausedScreen, menuLayout,
 } from './screens.js';
 import { createAudio } from './audio.js';
 import { stageShot } from './shots.js';
@@ -57,17 +60,20 @@ const camera = { position: null, target: null };
 function chaseCamera(snap, override) {
   if (override) return override;
   const fwd = headingVector(flight.heading, flight.pitch * 0.55);
+  // Close behind the plane and only a little above it, so the aircraft sits high in
+  // the frame — fully clear of the instrument panel at the foot of the screen — and
+  // fills a good share of it.
   const desired = {
-    x: flight.pos.x - fwd.x * 22,
-    y: flight.pos.y - fwd.y * 22 + 6.8,
-    z: flight.pos.z - fwd.z * 22,
+    x: flight.pos.x - fwd.x * 15.5,
+    y: flight.pos.y - fwd.y * 15.5 + 3.0,
+    z: flight.pos.z - fwd.z * 15.5,
   };
   const groundBelow = desired.y;
   if (groundBelow < 4) desired.y = 4;
   const target = {
-    x: flight.pos.x + fwd.x * 70,
-    y: flight.pos.y + fwd.y * 70 + 2.5,
-    z: flight.pos.z + fwd.z * 70,
+    x: flight.pos.x + fwd.x * 55,
+    y: flight.pos.y + fwd.y * 55 + 1.2,
+    z: flight.pos.z + fwd.z * 55,
   };
   if (snap || !camera.position) {
     camera.position = desired;
@@ -85,8 +91,8 @@ function lerpPoint(a, b, t) {
 }
 
 /** Paint one whole frame: sky, the 3D scene, then instruments, HUD and any overlay. */
-function renderFrame(screen, elapsed, cameraOverride) {
-  const cam = chaseCamera(screen === 'shot', cameraOverride);
+function renderFrame(screen, elapsed, cameraOverride, menuSelected = 0) {
+  const cam = chaseCamera(screen === 'shot' || screen === SCREEN_MENU, cameraOverride);
   renderer.setCamera(cam.position, cam.target, cam.roll);
   drawSkyAndSun(context, renderer, cam.position, width, height);
   drawScene(renderer, world, cam.position, elapsed);
@@ -102,9 +108,8 @@ function renderFrame(screen, elapsed, cameraOverride) {
     drawHud(context, flight, course, width, height, elapsed);
     drawInstruments(context, flight, width, height);
   }
-  if (screen === SCREEN_TITLE) {
-    drawInstruments(context, flight, width, height);
-    drawTitleScreen(context, width, height, readBest());
+  if (screen === SCREEN_MENU) {
+    drawMenuScreen(context, width, height, menuSelected, readBest());
   } else if (screen === SCREEN_PAUSED) {
     drawPausedScreen(context, width, height);
   } else if (screen === SCREEN_CRASH) {
@@ -134,33 +139,21 @@ function saveBest(value) {
 
 function runShot(name) {
   const overlay = stageShot(name, flight, course);
-  if (overlay === 'complete') {
-    // Parked on the runway: view the plane from its rear quarter, just off the strip,
-    // aimed so it sits in the clear band between the debrief panel and the instruments.
+  if (overlay === 'menu') {
+    // The mission-select screen, the second sortie highlighted: the menu exactly as
+    // the player meets it, over the valley at dusk.
+    renderFrame(SCREEN_MENU, 12, undefined, 1);
+  } else if (overlay === 'complete') {
+    // Parked on the runway: view the plane from its rear quarter, aimed above it so
+    // the aircraft sits in the clear band between the debrief panel and the instruments.
     const back = headingVector(flight.heading + 2.45, 0);
     const position = {
-      x: flight.pos.x - back.x * 26 - 12,
-      y: flight.pos.y + 5.5,
-      z: flight.pos.z - back.z * 26,
+      x: flight.pos.x - back.x * 22,
+      y: flight.pos.y + 3.6,
+      z: flight.pos.z - back.z * 22,
     };
-    const target = { x: flight.pos.x, y: flight.pos.y + 9, z: flight.pos.z };
+    const target = { x: flight.pos.x, y: flight.pos.y + 6.0, z: flight.pos.z };
     renderFrame(SCREEN_COMPLETE, 12, { position, target, roll: 0 });
-  } else if (name === '3') {
-    // The banked turn: a rear three-quarter camera, offset to the high wing's side,
-    // so the bank reads as a turn and the plane stays framed over the valley.
-    const fwd = headingVector(flight.heading, flight.pitch);
-    const right = { x: Math.cos(flight.heading), y: 0, z: Math.sin(flight.heading) };
-    const position = {
-      x: flight.pos.x - fwd.x * 25 + right.x * 7,
-      y: flight.pos.y - fwd.y * 25 + 6.8,
-      z: flight.pos.z - fwd.z * 25 + right.z * 7,
-    };
-    const target = {
-      x: flight.pos.x + fwd.x * 46,
-      y: flight.pos.y + fwd.y * 46 + 1,
-      z: flight.pos.z + fwd.z * 46,
-    };
-    renderFrame('shot', 12, { position, target, roll: flight.roll * 0.45 });
   } else {
     renderFrame('shot', 12);
   }
@@ -169,7 +162,8 @@ function runShot(name) {
 
 function runGame() {
   const input = createInput(canvas);
-  let screen = SCREEN_TITLE;
+  let screen = SCREEN_MENU;
+  let menuSelected = 0;
   let accumulator = 0;
   let last = performance.now();
   let elapsed = 0;
@@ -179,13 +173,24 @@ function runGame() {
     status.textContent = message;
   }
 
-  function startSortie() {
-    flight.reset();
-    course.reset();
+  function startSortie(modeId) {
+    course.reset(modeId);
+    if (modeId === 'landing-drill') flight.startOnFinal();
+    else flight.reset();
     camera.position = null;
     screen = SCREEN_PLAY;
     audio.start();
-    announce('Flying. Thread the rings, then land on the runway.');
+    announce(modeId === 'landing-drill'
+      ? 'Landing drill. You are on final: ease her onto the runway.'
+      : 'Flying. Thread the rings, then land on the runway.');
+  }
+
+  function backToMenu() {
+    flight.reset();
+    course.reset();
+    camera.position = null;
+    screen = SCREEN_MENU;
+    announce('Valley Wings. Choose a sortie.');
   }
 
   function finishSortie() {
@@ -224,9 +229,29 @@ function runGame() {
 
   function handleActions() {
     const actions = input.takeActions();
+    const click = input.takeClick();
+    if (screen === SCREEN_MENU) {
+      if (actions & ACTION_PREV) menuSelected = (menuSelected + MODES.length - 1) % MODES.length;
+      if (actions & ACTION_NEXT) menuSelected = (menuSelected + 1) % MODES.length;
+      const direct = [ACTION_MODE_1, ACTION_MODE_2, ACTION_MODE_3].findIndex((bit) => actions & bit);
+      if (direct >= 0) {
+        startSortie(MODES[direct].id);
+      } else if (click) {
+        const { cards } = menuLayout(width, height);
+        const hit = cards.findIndex((card) => click.x >= card.x && click.x <= card.x + card.w
+          && click.y >= card.y && click.y <= card.y + card.h);
+        if (hit >= 0) startSortie(MODES[hit].id);
+        // A click elsewhere on the menu launches the highlighted sortie.
+        else startSortie(MODES[menuSelected].id);
+      } else if (actions & ACTION_CONFIRM) {
+        startSortie(MODES[menuSelected].id);
+      }
+      return;
+    }
     if (actions & ACTION_CONFIRM) audio.start();
-    if ((actions & ACTION_CONFIRM) && (screen === SCREEN_TITLE || screen === SCREEN_CRASH || screen === SCREEN_COMPLETE)) startSortie();
-    else if ((actions & ACTION_RESTART) && screen !== SCREEN_TITLE) startSortie();
+    if ((actions & ACTION_RESTART) && screen !== SCREEN_MENU) startSortie(course.mode);
+    else if ((actions & ACTION_CONFIRM) && (screen === SCREEN_CRASH || screen === SCREEN_COMPLETE)) startSortie(course.mode);
+    else if ((actions & ACTION_PAUSE) && (screen === SCREEN_CRASH || screen === SCREEN_COMPLETE)) backToMenu();
     else if ((actions & ACTION_PAUSE) && screen === SCREEN_PLAY) {
       screen = SCREEN_PAUSED;
       announce('Paused.');
@@ -251,16 +276,16 @@ function runGame() {
       }
     } else {
       accumulator = 0;
-      if (screen === SCREEN_TITLE) {
-        // The title idles over the valley: the plane flies itself in a slow circuit.
+      if (screen === SCREEN_MENU) {
+        // The menu idles over the valley: the parked plane's propeller turns over.
         flight.propAngle += frameSeconds * 30;
       }
     }
     audio.update(flight);
-    renderFrame(screen, elapsed);
+    renderFrame(screen, elapsed, undefined, menuSelected);
   }
 
-  announce('Valley Wings. Press Space or click to take off.');
+  announce('Valley Wings. Choose a sortie: ring run, time trial, or the landing drill.');
   requestAnimationFrame(frame);
 }
 

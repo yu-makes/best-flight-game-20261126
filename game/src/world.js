@@ -7,19 +7,49 @@ import { RUNWAY, channelFloor, colourAt, createScenery, heightAt, riverCentreX }
 import { latticeHash } from './random.js';
 import { normalise, shade } from './render3d.js';
 
-/** The sun's direction, shared with the aircraft shading. Low and warm: late afternoon. */
-export const SUN_DIRECTION = normalise({ x: -0.52, y: 0.5, z: -0.42 });
+/** The sun's direction, shared with the aircraft shading. Low in the west and warm:
+ *  dusk — the whole valley is graded for it, and the ridge snow catches the pink. */
+export const SUN_DIRECTION = normalise({ x: -0.55, y: 0.24, z: -0.42 });
+
+/**
+ * The dusk grade, applied to every surface colour the world paints: reds hold, greens
+ * warm, blues fall away, and the whole scene drops toward evening. Colours arrive as
+ * [r, g, b] triples or CSS strings and leave as CSS rgb() strings.
+ */
+export function duskGrade([r, g, b]) {
+  const warm = (v, f) => Math.min(255, Math.round(v * f));
+  return `rgb(${warm(r, 1.0)},${warm(g, 0.84)},${warm(b, 0.6)})`;
+}
+
+/** Grade a CSS colour ('#rrggbb' or 'rgb(r, g, b)') for dusk. */
+export function duskCss(colour) {
+  return duskGrade(parseColour(colour));
+}
+
+/** Parse a '#rrggbb' or 'rgb(r, g, b)' string into an [r, g, b] triple. */
+export function parseColour(colour) {
+  if (colour.startsWith('#')) {
+    return [parseInt(colour.slice(1, 3), 16), parseInt(colour.slice(3, 5), 16), parseInt(colour.slice(5, 7), 16)];
+  }
+  return colour.match(/\d+(?:\.\d+)?/g).slice(0, 3).map(Number);
+}
 
 /** Build every static polygon set once: terrain quads, river, runway and mountains. */
 export function createWorld(seed) {
   const scenery = createScenery(seed);
-  return {
+  const world = {
     scenery,
     terrainQuads: buildTerrainQuads(),
     riverQuads: buildRiverQuads(),
     runwayQuads: buildRunwayQuads(),
     mountainFaces: buildMountainFaces(),
   };
+  // The dusk grade falls on the prebuilt sets here (the terrain bakes its own low-sun
+  // shading as it builds); the per-frame scenery grades itself as it draws.
+  for (const quad of world.riverQuads) quad.colour = duskCss(quad.colour);
+  for (const quad of world.runwayQuads) quad.colour = duskCss(quad.colour);
+  for (const face of world.mountainFaces) face.colour = duskCss(face.colour);
+  return world;
 }
 
 function buildTerrainQuads() {
@@ -46,10 +76,19 @@ function buildTerrainQuads() {
       const centreHeight = (corners[0].y + corners[2].y) / 2;
       const gradient = (Math.abs(corners[2].y - corners[0].y) + Math.abs(corners[3].y - corners[1].y)) / 2 / (cell * 1.414);
       const slope = Math.min(1, gradient / 0.75);
+      // The low sun rakes across the valley: slopes that face it catch the last light,
+      // slopes turned away fall into long shadow. Baked into the quad's colour from
+      // its height gradient, the way the flat-shaded aircraft shades against the sun.
+      const dhdx = ((corners[1].y + corners[2].y) - (corners[0].y + corners[3].y)) / (2 * cell);
+      const dhdz = ((corners[3].y + corners[2].y) - (corners[0].y + corners[1].y)) / (2 * cell);
+      const normal = normalise({ x: -dhdx, y: 1, z: -dhdz });
+      const facing = Math.max(0, normal.x * SUN_DIRECTION.x + normal.y * SUN_DIRECTION.y + normal.z * SUN_DIRECTION.z);
+      const sunFactor = 0.55 + 0.55 * facing;
+      const base = parseColour(colourAt(x0 + cell / 2, z0 + cell / 2, centreHeight, slope));
       quads.push({
         pts: corners,
         cx: x0 + cell / 2, cz: z0 + cell / 2,
-        colour: colourAt(x0 + cell / 2, z0 + cell / 2, centreHeight, slope),
+        colour: duskGrade(base.map((v) => v * sunFactor)),
       });
     }
   }
@@ -212,13 +251,16 @@ function lerpPoint(a, b, t) {
 
 /** Paint the sky gradient and the sun (screen space, before the 3D flush). */
 export function drawSkyAndSun(context, renderer, cameraPos, width, height) {
+  // Dusk: deep indigo overhead melting through mauve to a burnt-orange horizon band,
+  // so the sky itself deepens upward away from the setting sun.
   const gradient = context.createLinearGradient(0, 0, 0, height);
-  gradient.addColorStop(0, '#2b4d84');
-  gradient.addColorStop(0.35, '#5d8fc2');
-  gradient.addColorStop(0.55, '#a9c6dc');
-  gradient.addColorStop(0.68, '#e6dec2');
-  gradient.addColorStop(0.82, '#ecdfc2');
-  gradient.addColorStop(1, '#ddd0b2');
+  gradient.addColorStop(0, '#202c58');
+  gradient.addColorStop(0.3, '#463f70');
+  gradient.addColorStop(0.48, '#855e76');
+  gradient.addColorStop(0.6, '#c97a52');
+  gradient.addColorStop(0.7, '#eda45e');
+  gradient.addColorStop(0.84, '#e3ac76');
+  gradient.addColorStop(1, '#caa27a');
   context.fillStyle = gradient;
   context.fillRect(0, 0, width, height);
   const sunPoint = renderer.projectPoint({
@@ -227,15 +269,15 @@ export function drawSkyAndSun(context, renderer, cameraPos, width, height) {
     z: cameraPos.z + SUN_DIRECTION.z * 2600,
   });
   if (sunPoint) {
-    const glow = context.createRadialGradient(sunPoint.x, sunPoint.y, 4, sunPoint.x, sunPoint.y, 150);
-    glow.addColorStop(0, 'rgba(255,242,196,0.95)');
-    glow.addColorStop(0.25, 'rgba(255,232,160,0.55)');
-    glow.addColorStop(1, 'rgba(255,232,160,0)');
+    const glow = context.createRadialGradient(sunPoint.x, sunPoint.y, 4, sunPoint.x, sunPoint.y, 200);
+    glow.addColorStop(0, 'rgba(255,214,150,0.95)');
+    glow.addColorStop(0.25, 'rgba(255,178,102,0.55)');
+    glow.addColorStop(1, 'rgba(255,178,102,0)');
     context.fillStyle = glow;
-    context.fillRect(sunPoint.x - 150, sunPoint.y - 150, 300, 300);
-    context.fillStyle = '#ffedb5';
+    context.fillRect(sunPoint.x - 200, sunPoint.y - 200, 400, 400);
+    context.fillStyle = '#ffd9a0';
     context.beginPath();
-    context.arc(sunPoint.x, sunPoint.y, 19, 0, Math.PI * 2);
+    context.arc(sunPoint.x, sunPoint.y, 24, 0, Math.PI * 2);
     context.fill();
   }
 }
@@ -255,6 +297,11 @@ export function drawScene(renderer, world, cameraPos, time) {
   drawChurch(renderer, world.scenery.church, cameraPos);
 }
 
+/** Tree colours, graded once for dusk (they are painted hundreds of times a frame). */
+const TREE_SUNLIT = duskCss('#3e7031');
+const TREE_SHADED = duskCss('#356b2a');
+const TREE_TRUNK = duskCss('#6b4a2e');
+
 function drawTrees(renderer, trees, cameraPos) {
   for (const tree of trees) {
     if (Math.abs(tree.x - cameraPos.x) > 950 || Math.abs(tree.z - cameraPos.z) > 950) continue;
@@ -268,11 +315,11 @@ function drawTrees(renderer, trees, cameraPos) {
       { x: tree.x - base, y: tree.y + s * 0.25, z: tree.z + base },
     ];
     for (let i = 0; i < 4; i += 1) {
-      renderer.addPolygon([corners[i], corners[(i + 1) % 4], apex], i % 2 ? '#3e7031' : '#356b2a');
+      renderer.addPolygon([corners[i], corners[(i + 1) % 4], apex], i % 2 ? TREE_SUNLIT : TREE_SHADED);
     }
     renderer.addPolygon(
       [{ x: tree.x - 0.5, y: tree.y, z: tree.z }, { x: tree.x + 0.5, y: tree.y, z: tree.z }, { x: tree.x + 0.5, y: tree.y + s * 0.3, z: tree.z }, { x: tree.x - 0.5, y: tree.y + s * 0.3, z: tree.z }],
-      '#6b4a2e',
+      TREE_TRUNK,
     );
   }
 }
@@ -300,15 +347,15 @@ function drawHouses(renderer, houses, cameraPos) {
       const b = c[(side + 1) % 4];
       const aTop = c[4 + side];
       const bTop = c[4 + ((side + 1) % 4)];
-      renderer.addPolygon([a, b, bTop, aTop], shade(hexToRgb(house.wall), wallShades[side]));
+      renderer.addPolygon([a, b, bTop, aTop], duskCss(shade(hexToRgb(house.wall), wallShades[side])));
     }
     const ridge = h + house.height * 0.55;
     const r0 = place(-hw - 0.8, ridge, 0);
     const r1 = place(hw + 0.8, ridge, 0);
-    renderer.addPolygon([c[4], c[5], r1, r0], shade(hexToRgb(house.roof), 1));
-    renderer.addPolygon([c[7], c[6], r1, r0], shade(hexToRgb(house.roof), 0.8));
-    renderer.addPolygon([c[5], c[6], r1], shade(hexToRgb(house.wall), 0.9));
-    renderer.addPolygon([c[7], c[4], r0], shade(hexToRgb(house.wall), 0.85));
+    renderer.addPolygon([c[4], c[5], r1, r0], duskCss(shade(hexToRgb(house.roof), 1)));
+    renderer.addPolygon([c[7], c[6], r1, r0], duskCss(shade(hexToRgb(house.roof), 0.8)));
+    renderer.addPolygon([c[5], c[6], r1], duskCss(shade(hexToRgb(house.wall), 0.9)));
+    renderer.addPolygon([c[7], c[4], r0], duskCss(shade(hexToRgb(house.wall), 0.85)));
   }
 }
 
@@ -339,15 +386,15 @@ function drawChurch(renderer, church, cameraPos) {
       const b = c[(side + 1) % 4];
       const aTop = c[4 + side];
       const bTop = c[4 + ((side + 1) % 4)];
-      renderer.addPolygon([a, b, bTop, aTop], shade(hexToRgb(wall), wallShades[side]));
+      renderer.addPolygon([a, b, bTop, aTop], duskCss(shade(hexToRgb(wall), wallShades[side])));
     }
     if (roofRise > 0) {
       const r0 = place(cx - hw - 0.7, h + roofRise, cz);
       const r1 = place(cx + hw + 0.7, h + roofRise, cz);
-      renderer.addPolygon([c[4], c[5], r1, r0], shade(hexToRgb(roof), 1));
-      renderer.addPolygon([c[7], c[6], r1, r0], shade(hexToRgb(roof), 0.8));
-      renderer.addPolygon([c[5], c[6], r1], shade(hexToRgb(wall), 0.9));
-      renderer.addPolygon([c[7], c[4], r0], shade(hexToRgb(wall), 0.85));
+      renderer.addPolygon([c[4], c[5], r1, r0], duskCss(shade(hexToRgb(roof), 1)));
+      renderer.addPolygon([c[7], c[6], r1, r0], duskCss(shade(hexToRgb(roof), 0.8)));
+      renderer.addPolygon([c[5], c[6], r1], duskCss(shade(hexToRgb(wall), 0.9)));
+      renderer.addPolygon([c[7], c[4], r0], duskCss(shade(hexToRgb(wall), 0.85)));
     }
     return c;
   };
@@ -357,7 +404,7 @@ function drawChurch(renderer, church, cameraPos) {
   for (let side = 0; side < 4; side += 1) {
     renderer.addPolygon(
       [towerTop[4 + side], towerTop[4 + ((side + 1) % 4)], apex],
-      shade([69, 75, 84], side % 2 ? 0.85 : 1),
+      duskCss(shade([69, 75, 84], side % 2 ? 0.85 : 1)),
     );
   }
   // A small gilded cross above the spire.
@@ -384,7 +431,7 @@ export function drawCloudBillboards(context, renderer, clouds, time, width, heig
     if (r < 12 || r > 300) continue;
     if (ground.x < -r || ground.x > width + r || ground.y < -r || ground.y > height + r) continue;
     context.save();
-    context.fillStyle = 'rgba(28,44,32,0.13)';
+    context.fillStyle = 'rgba(40,26,40,0.16)';
     context.beginPath();
     context.ellipse(ground.x, ground.y, r, r * 0.42, 0, 0, Math.PI * 2);
     context.fill();
@@ -400,11 +447,11 @@ export function drawCloudBillboards(context, renderer, clouds, time, width, heig
     const { x, y } = projected;
     if (x < -r || x > width + r || y < 0 || y > height + r) continue;
     context.save();
-    context.fillStyle = 'rgba(192,182,168,0.38)';
+    context.fillStyle = 'rgba(150,105,120,0.40)';
     context.beginPath();
     context.ellipse(x, y + r * 0.16, r * 0.92, r * 0.28, 0, 0, Math.PI * 2);
     context.fill();
-    context.fillStyle = 'rgba(255,250,240,0.9)';
+    context.fillStyle = 'rgba(255,205,165,0.92)';
     for (const puff of [[0, 0, 1], [-0.52, 0.1, 0.7], [0.55, 0.08, 0.74], [-0.18, -0.18, 0.62], [0.3, -0.15, 0.58]]) {
       context.beginPath();
       context.ellipse(x + puff[0] * r, y + puff[1] * r, r * puff[2], r * puff[2] * 0.38, 0, 0, Math.PI * 2);

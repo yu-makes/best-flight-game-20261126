@@ -44,6 +44,20 @@ export function createFlight() {
       flight.sinkRate = 0;
       flight.crashed = false;
     },
+    /**
+     * Start on final approach instead: lined up with the runway a short leg out,
+     * at approach speed with the nose a touch down — the landing drill's opening.
+     */
+    startOnFinal() {
+      flight.reset();
+      flight.pos = { x: RUNWAY.x + 3, y: RUNWAY.height + 52, z: RUNWAY.z + 330 };
+      flight.heading = RUNWAY.heading;
+      flight.pitch = -0.055;
+      flight.roll = 0;
+      flight.speed = 33;
+      flight.throttle = 0.34;
+      flight.fuel = 60;
+    },
   };
   return flight;
 }

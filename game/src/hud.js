@@ -1,8 +1,10 @@
 // The head-up display: the three numbers a pilot scans for — altitude, speed, heading —
-// big across the top; the mission state beside them (rings, score, time); a centre
+// big across the top; a bordered mission panel beside them carrying the sortie's name,
+// the current objective with its progress, the score and the fuel state; a centre
 // reticle with a steering cue to the next target; and the warnings and messages the
 // sortie speaks with (STALL, LOW FUEL, ring confirmations, landing calls).
 import { toFeet, toKnots } from './instruments.js';
+import { PAR_TIME, formatClock } from './course.js';
 import { RUNWAY } from './terrain.js';
 
 /** Draw the full HUD for a frame of flight. */
@@ -35,18 +37,69 @@ function drawTopStrip(context, flight, course, width) {
     context.font = '700 30px ui-monospace, monospace';
     context.fillText(value, x, 54);
   });
+  drawMissionPanel(context, flight, course, width);
+  context.restore();
+}
+
+/**
+ * The mission panel: a bordered card at the top right that always answers the three
+ * questions a spectator asks — what sortie is this, what is the pilot doing now, and
+ * how is it going. Objective with a segment progress bar, score, fuel and the clock.
+ */
+function drawMissionPanel(context, flight, course, width) {
+  const panelW = 348;
+  const x = width - panelW - 12;
+  const y = 7;
+  const h = 50;
+  context.save();
+  context.beginPath();
+  context.roundRect(x, y, panelW, h, 8);
+  context.fillStyle = 'rgba(8,14,20,0.8)';
+  context.fill();
+  context.strokeStyle = 'rgba(255,176,32,0.5)';
+  context.lineWidth = 1.2;
+  context.stroke();
   const target = course.target();
-  const mission = target
-    ? `RING ${course.nextRing + 1} OF ${course.rings.length}`
-    : course.finished ? 'SORTIE COMPLETE' : 'LAND ON THE RUNWAY';
-  context.textAlign = 'right';
+  const objective = course.finished
+    ? 'SORTIE COMPLETE'
+    : target ? `RING ${course.nextRing + 1} OF ${course.rings.length}` : 'FINAL APPROACH — RUNWAY';
+  // First row: the objective in amber, the score at the panel's right edge.
+  context.textAlign = 'left';
   context.fillStyle = '#ffb020';
-  context.font = '700 21px system-ui, sans-serif';
-  context.fillText(mission, width - 26, 30);
-  context.fillStyle = 'rgba(230,242,250,0.92)';
-  context.font = '600 16px ui-monospace, monospace';
-  const clock = `${Math.floor(course.time / 60)}:${String(Math.floor(course.time % 60)).padStart(2, '0')}`;
-  context.fillText(`SCORE ${course.score}    TIME ${clock}`, width - 26, 55);
+  context.font = '700 15.5px system-ui, sans-serif';
+  context.fillText(objective, x + 12, y + 21);
+  context.textAlign = 'right';
+  context.fillStyle = '#f4f9fd';
+  context.font = '700 15.5px ui-monospace, monospace';
+  context.fillText(`SCORE ${course.score}`, x + panelW - 12, y + 21);
+  // Second row: one segment per ring (flown green, next amber, to come dim), then
+  // the fuel state and the clock. The drill has no rings left to fly: it names itself.
+  if (course.mode === 'landing-drill') {
+    context.textAlign = 'left';
+    context.fillStyle = 'rgba(230,242,250,0.9)';
+    context.font = '600 12.5px system-ui, sans-serif';
+    context.fillText('LANDING DRILL', x + 12, y + 41);
+  } else {
+    const segW = 15;
+    const segGap = 4;
+    course.rings.forEach((ring, i) => {
+      const sx = x + 12 + i * (segW + segGap);
+      context.beginPath();
+      context.roundRect(sx, y + 32, segW, 7, 3);
+      if (ring.passed) context.fillStyle = '#37d67a';
+      else if (i === course.nextRing) context.fillStyle = '#ffb020';
+      else context.fillStyle = 'rgba(160,200,235,0.3)';
+      context.fill();
+    });
+  }
+  const fuel = Math.max(0, Math.round(flight.fuel));
+  context.textAlign = 'right';
+  context.font = '600 13px ui-monospace, monospace';
+  context.fillStyle = flight.engineOut || fuel < 22 ? '#ff5a45' : fuel < 50 ? '#ffb020' : 'rgba(230,242,250,0.92)';
+  const clock = course.mode === 'time-trial'
+    ? `${formatClock(course.time)} / ${formatClock(PAR_TIME)}`
+    : formatClock(course.time);
+  context.fillText(`FUEL ${fuel}%   ${clock}`, x + panelW - 12, y + 41);
   context.restore();
 }
 

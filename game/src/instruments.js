@@ -11,16 +11,16 @@ export const toKnots = (ms) => ms * 1.94384;
 
 /** Draw the whole instrument panel for the current flight state. */
 export function drawInstruments(context, flight, width, height) {
-  const panelY = height - 118;
+  const panelY = height - 140;
   drawPanel(context, width, panelY, height);
-  const cy = panelY + 58;
-  const r = 47;
+  const cy = panelY + 54;
+  const r = 44;
   const xs = [width / 2 - 213, width / 2 - 71, width / 2 + 71, width / 2 + 213];
   drawAirspeedGauge(context, xs[0], cy, r, toKnots(flight.speed));
   drawArtificialHorizon(context, xs[1], cy, r, flight.pitch, flight.roll);
   drawAltimeterGauge(context, xs[2], cy, r, toFeet(flight.pos.y));
   drawCompassGauge(context, xs[3], cy, r, flight.heading);
-  drawFuelAndThrottle(context, width / 2 + 300, panelY + 16, flight);
+  drawFuelAndThrottle(context, width / 2 + 300, panelY + 20, flight);
 }
 
 function drawPanel(context, width, panelY, height) {
@@ -39,7 +39,11 @@ function drawPanel(context, width, panelY, height) {
   context.restore();
 }
 
-/** The dark glass face, glowing rim and label every gauge shares. */
+/**
+ * The dark glass face and glowing rim every gauge shares. The caption is NOT drawn on
+ * the dial: it sits in the clear band below it (see digitalReadout), where neither the
+ * needle nor the dial's own numbers can ever reach it.
+ */
 function gaugeFace(context, x, y, r, label) {
   context.save();
   const face = context.createRadialGradient(x, y, r * 0.15, x, y, r);
@@ -58,10 +62,10 @@ function gaugeFace(context, x, y, r, label) {
   context.beginPath();
   context.arc(x, y, r - 3.5, 0, Math.PI * 2);
   context.stroke();
-  context.fillStyle = 'rgba(190,220,245,0.85)';
-  context.font = `600 ${Math.round(r * 0.21)}px system-ui, sans-serif`;
+  context.fillStyle = 'rgba(160,200,235,0.78)';
+  context.font = '600 10px system-ui, sans-serif';
   context.textAlign = 'center';
-  context.fillText(label, x, y + r * 0.62);
+  context.fillText(label, x, y + r + 34);
   context.restore();
 }
 
@@ -108,12 +112,26 @@ function drawNeedle(context, x, y, r, angle, colour = '#ffb020') {
   context.restore();
 }
 
+/**
+ * The gauge's exact value in a boxed digital window below the dial, the way a glass
+ * cockpit shows it: an opaque dark window with a thin rim, so the text stands clear of
+ * the needle, the tick numbers and the caption under it — nothing overlaps anything.
+ */
 function digitalReadout(context, x, y, text) {
   context.save();
-  context.fillStyle = '#7ce7c4';
   context.font = '700 13px ui-monospace, monospace';
+  const w = context.measureText(text).width + 14;
+  context.beginPath();
+  context.roundRect(x - w / 2, y - 9, w, 18, 4);
+  context.fillStyle = 'rgba(3,9,7,0.94)';
+  context.fill();
+  context.strokeStyle = 'rgba(124,231,196,0.45)';
+  context.lineWidth = 1;
+  context.stroke();
+  context.fillStyle = '#7ce7c4';
   context.textAlign = 'center';
-  context.fillText(text, x, y);
+  context.textBaseline = 'middle';
+  context.fillText(text, x, y + 1);
   context.restore();
 }
 
@@ -129,7 +147,7 @@ function drawAirspeedGauge(context, x, y, r, knots) {
   context.stroke();
   context.restore();
   drawNeedle(context, x, y, r, dialAngle(knots, 0, 120));
-  digitalReadout(context, x, y + r * 0.36, `${Math.round(knots)} KT`);
+  digitalReadout(context, x, y + r + 11, `${Math.round(knots)} KT`);
 }
 
 function drawArtificialHorizon(context, x, y, r, pitch, roll) {
@@ -187,7 +205,7 @@ function drawAltimeterGauge(context, x, y, r, feet) {
   drawTicks(context, x, y, r, 0, 1000, 100, (v) => String(v / 100));
   drawNeedle(context, x, y, r, dialAngle(feet % 1000, 0, 1000), '#7ce7c4');
   drawNeedle(context, x, y, r * 0.55, dialAngle(Math.floor(feet / 1000) * 100, 0, 1000), '#dfe9f2');
-  digitalReadout(context, x, y + r * 0.36, `${Math.round(feet)} FT`);
+  digitalReadout(context, x, y + r + 11, `${Math.round(feet)} FT`);
 }
 
 function drawCompassGauge(context, x, y, r, heading) {
@@ -228,7 +246,7 @@ function drawCompassGauge(context, x, y, r, heading) {
   context.fill();
   context.restore();
   const degrees = Math.round(((heading * 180) / Math.PI % 360 + 360) % 360);
-  digitalReadout(context, x, y + r * 0.36, `${String(degrees).padStart(3, '0')}°`);
+  digitalReadout(context, x, y + r + 11, `${String(degrees).padStart(3, '0')}°`);
 }
 
 /** Fuel as a vertical tank bar and throttle as a horizontal power bar, right of the gauges. */

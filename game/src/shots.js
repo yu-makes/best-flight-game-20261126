@@ -1,6 +1,7 @@
 // The screenshot scenes behind ?shot=1..4. Each places the plane, the course and the
-// camera in a real mid-sortie state — staged by hand, rendered by the game's own frame
-// code — so a capture is exactly what a player would see at that moment of the flight.
+// camera in a real state of the game — staged by hand, rendered by the game's own frame
+// code — so a capture is exactly what a player would see: the dusk chase over the rings,
+// the mission-select menu, the runway approach, and the flight-complete debrief.
 import { RUNWAY } from './terrain.js';
 import { LANDING_PERFECT } from './course.js';
 
@@ -17,14 +18,21 @@ function flyRings(course, count, scorePerRing = 235) {
 }
 
 /**
- * Stage the named scene (1 chase, 2 approach, 3 banked turn, 4 complete) by writing the
- * flight and course state. Returns the screen overlay to draw: 'play' or 'complete'.
+ * Stage the named scene (1 chase, 2 mission select, 3 approach, 4 complete) by writing
+ * the flight and course state. Returns the screen overlay to draw: 'play', 'menu'
+ * or 'complete'.
  */
 export function stageShot(name, flight, course) {
   flight.reset();
   course.reset();
   flight.propAngle = 0.8;
   if (name === '2') {
+    // The mission-select menu over the valley at rest: the plane idles at the sortie
+    // start behind the cards, the second sortie highlighted as if just picked out.
+    return 'menu';
+  }
+  if (name === '3') {
+    // On final at dusk: every ring flown, the runway ahead and below, lit gauges.
     flyRings(course, 8);
     course.time = 168;
     flight.pos = { x: RUNWAY.x + 3, y: RUNWAY.height + 52, z: RUNWAY.z + 330 };
@@ -34,21 +42,6 @@ export function stageShot(name, flight, course) {
     flight.speed = 33;
     flight.throttle = 0.34;
     flight.fuel = 41;
-    return 'play';
-  }
-  if (name === '3') {
-    // The return leg: banked hard over the valley centre, the seventh ring ahead,
-    // the village and the river below, home still far to the south.
-    flyRings(course, 6);
-    course.time = 121;
-    const ring = course.rings[6];
-    flight.pos = { x: ring.x - 40, y: ring.y + 24, z: ring.z - 170 };
-    aimAt(flight, ring.x, ring.z);
-    flight.roll = -0.8;
-    flight.pitch = 0.02;
-    flight.speed = 57;
-    flight.throttle = 0.78;
-    flight.fuel = 58;
     return 'play';
   }
   if (name === '4') {

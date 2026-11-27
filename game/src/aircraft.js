@@ -96,7 +96,10 @@ function toWorld(flight, basis, local) {
   };
 }
 
-const SUN = normalise({ x: -0.52, y: 0.5, z: -0.42 });
+const SUN = normalise({ x: -0.55, y: 0.24, z: -0.42 });
+
+/** The dusk tint laid over the airframe's colours: warm highlights, cooled shadows. */
+const DUSK_TINT = [1.04, 0.86, 0.68];
 
 /** Queue every aircraft polygon into the renderer, flat-shaded against the sun. */
 export function drawAircraft(renderer, flight) {
@@ -112,7 +115,8 @@ export function drawAircraft(renderer, flight) {
       { x: world[2].x - world[0].x, y: world[2].y - world[0].y, z: world[2].z - world[0].z },
     ));
     const light = 0.62 + 0.5 * Math.abs(dot(normal, SUN));
-    renderer.addPolygon(world, shade(face.colour, light));
+    const tinted = face.colour.map((value, i) => value * DUSK_TINT[i]);
+    renderer.addPolygon(world, shade(tinted, light));
   }
   drawPropeller(renderer, flight, basis);
 }
@@ -137,7 +141,7 @@ function drawPropeller(renderer, flight, basis) {
       const a = (i / 14) * Math.PI * 2;
       points.push(toWorld(flight, basis, { x: Math.cos(a) * radius, y: Math.sin(a) * radius, z }));
     }
-    renderer.addPolygon(points, 'rgb(215,220,224)', alpha);
+    renderer.addPolygon(points, 'rgb(226,208,194)', alpha);
   };
   disc(1.85, -4.62, 0.04 + 0.18 * rpm);
   disc(1.3, -4.58, 0.03 + 0.1 * rpm);

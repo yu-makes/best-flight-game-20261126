@@ -1,6 +1,8 @@
 // The mission: eight glowing rings threaded up the valley and back, then a landing on the
 // home runway. Owns the ring states, detects a pass when the plane crosses a ring's disc,
 // judges every touchdown (gentle and aligned on the strip, rough, or a crash), and scores.
+// Three sorties fly the same valley: the ring run, the time trial against the clock, and
+// the landing drill that starts on final approach.
 import { COURSE } from './config.js';
 import { RUNWAY, heightAt, valleyCentreX } from './terrain.js';
 
@@ -9,6 +11,34 @@ export const LANDING_PERFECT = 'perfect';
 export const LANDING_ROUGH = 'rough';
 export const LANDING_OFFFIELD = 'off-field';
 export const LANDING_CRASH = 'crash';
+
+/**
+ * The three flyable sorties, in the order the mission-select screen offers them.
+ * `lines` is the card's two-line brief; `detail` is the small print under it.
+ */
+export const MODES = [
+  {
+    id: 'ring-run',
+    name: 'RING RUN',
+    lines: ['Thread all eight rings, then', 'land on the runway at home.'],
+    detail: 'SCORED BY CENTRE ACCURACY',
+  },
+  {
+    id: 'time-trial',
+    name: 'TIME TRIAL',
+    lines: ['The same course, flown against', 'the clock. Every second costs.'],
+    detail: 'LANDING BONUS INSIDE PAR 2:30',
+  },
+  {
+    id: 'landing-drill',
+    name: 'LANDING DRILL',
+    lines: ['Start on final, lined up with', 'the runway. Put it down gently.'],
+    detail: 'JUDGED ON SINK RATE AND LINE',
+  },
+];
+
+/** The time trial's par, in seconds: a clean landing inside it earns a time bonus. */
+export const PAR_TIME = 150;
 
 /** The ring course: out along the valley, a climbing turn at the far end, and back home. */
 function buildRings() {
@@ -36,7 +66,7 @@ function buildRings() {
   });
 }
 
-/** Create the mission state: rings, score, timer and the final-approach flag. */
+/** Create the mission state: rings, score, timer, the final-approach flag and the sortie flown. */
 export function createCourse() {
   const course = {
     rings: buildRings(),
@@ -47,8 +77,13 @@ export function createCourse() {
     verdict: null,
     message: '',
     messageTime: 0,
-    /** Back to a fresh sortie. */
-    reset() {
+    mode: MODES[0].id,
+    /** The display name of the sortie being flown (for the HUD and the debrief). */
+    modeName() {
+      return (MODES.find((entry) => entry.id === course.mode) ?? MODES[0]).name;
+    },
+    /** Back to a fresh sortie of the given mode (the ring run unless told otherwise). */
+    reset(modeId = MODES[0].id) {
       course.rings = buildRings();
       course.nextRing = 0;
       course.score = 0;
@@ -57,6 +92,12 @@ export function createCourse() {
       course.verdict = null;
       course.message = '';
       course.messageTime = 0;
+      course.mode = MODES.some((entry) => entry.id === modeId) ? modeId : MODES[0].id;
+      if (course.mode === 'landing-drill') {
+        // The drill starts on final: the rings count as flown, the runway is the target.
+        course.rings.forEach((ring) => { ring.passed = true; });
+        course.nextRing = course.rings.length;
+      }
     },
     /** The ring the pilot should aim for now, or null once all are flown. */
     target() {
@@ -96,10 +137,19 @@ export function updateCourse(course, flight, previousPos, dt) {
     const points = Math.round(COURSE.ringPoints * (0.35 + 0.65 * accuracy));
     course.score += points;
     course.nextRing += 1;
-    setMessage(course, course.nextRing >= course.rings.length
-      ? `All rings flown — land on the runway! +${points}`
-      : `Ring ${course.nextRing}/${course.rings.length}  +${points}`);
+    if (course.nextRing >= course.rings.length) {
+      setMessage(course, course.mode === 'time-trial'
+        ? `All rings flown in ${formatClock(course.time)} — land inside par for the bonus! +${points}`
+        : `All rings flown — land on the runway! +${points}`);
+    } else {
+      setMessage(course, `Ring ${course.nextRing}/${course.rings.length}  +${points}`);
+    }
   }
+}
+
+/** A mission clock as M:SS, the way the HUD and the debrief show it. */
+export function formatClock(seconds) {
+  return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 }
 
 function setMessage(course, text) {
@@ -139,7 +189,17 @@ export function judgeTouchdown(course, flight) {
     if (flight.sinkRate <= 2.6 && flight.speed <= 46) {
       course.score += COURSE.landingPoints;
       course.verdict = LANDING_PERFECT;
-      setMessage(course, `Smooth touchdown! +${COURSE.landingPoints}`);
+      if (course.mode === 'time-trial') {
+        // The trial pays for speed as well as softness: every second inside par
+        // converts to points, so a fast clean run outscores a slow perfect one.
+        const bonus = Math.max(0, (PAR_TIME - Math.floor(course.time)) * 8);
+        course.score += bonus;
+        setMessage(course, bonus > 0
+          ? `Smooth touchdown inside par! +${COURSE.landingPoints} + ${bonus} time bonus`
+          : `Smooth touchdown! +${COURSE.landingPoints} — but outside par, no time bonus`);
+      } else {
+        setMessage(course, `Smooth touchdown! +${COURSE.landingPoints}`);
+      }
     } else {
       course.score = Math.max(0, course.score - COURSE.roughLandingPenalty);
       course.verdict = LANDING_ROUGH;

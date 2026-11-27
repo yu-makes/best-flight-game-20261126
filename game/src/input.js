@@ -7,6 +7,13 @@
 export const ACTION_CONFIRM = 1;
 export const ACTION_PAUSE = 2;
 export const ACTION_RESTART = 4;
+/** Menu navigation: move the selection up or down one card. */
+export const ACTION_PREV = 8;
+export const ACTION_NEXT = 16;
+/** Menu shortcuts: the digit keys pick a sortie card directly (bit per card, 1–3). */
+export const ACTION_MODE_1 = 32;
+export const ACTION_MODE_2 = 64;
+export const ACTION_MODE_3 = 128;
 
 /** Create the input state bound to a canvas (mouse steering) and the window (keys). */
 export function createInput(canvas) {
@@ -14,6 +21,7 @@ export function createInput(canvas) {
   const mouse = { active: false, x: 0, y: 0 };
   let actions = 0;
   let wheelThrottle = 0;
+  let click = null;
 
   window.addEventListener('keydown', (event) => {
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(event.code)) event.preventDefault();
@@ -22,6 +30,11 @@ export function createInput(canvas) {
     if (event.code === 'Space' || event.code === 'Enter') actions |= ACTION_CONFIRM;
     if (event.code === 'KeyP' || event.code === 'Escape') actions |= ACTION_PAUSE;
     if (event.code === 'KeyR') actions |= ACTION_RESTART;
+    if (event.code === 'ArrowUp' || event.code === 'KeyW') actions |= ACTION_PREV;
+    if (event.code === 'ArrowDown' || event.code === 'KeyS') actions |= ACTION_NEXT;
+    if (event.code === 'Digit1') actions |= ACTION_MODE_1;
+    if (event.code === 'Digit2') actions |= ACTION_MODE_2;
+    if (event.code === 'Digit3') actions |= ACTION_MODE_3;
   });
   window.addEventListener('keyup', (event) => keys.delete(event.code));
   window.addEventListener('blur', () => keys.clear());
@@ -32,7 +45,11 @@ export function createInput(canvas) {
     mouse.y = (event.clientY - rect.top) / rect.height;
     mouse.active = true;
   });
-  canvas.addEventListener('pointerdown', () => { actions |= ACTION_CONFIRM; });
+  canvas.addEventListener('pointerdown', (event) => {
+    actions |= ACTION_CONFIRM;
+    const rect = canvas.getBoundingClientRect();
+    click = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+  });
   canvas.addEventListener('wheel', (event) => {
     event.preventDefault();
     wheelThrottle += event.deltaY < 0 ? 0.06 : -0.06;
@@ -70,7 +87,14 @@ export function createInput(canvas) {
     return value;
   }
 
-  return { controls, takeActions, takeWheelThrottle };
+  /** The last pointer press in canvas coordinates (for menu cards), or null; clears it. */
+  function takeClick() {
+    const value = click;
+    click = null;
+    return value;
+  }
+
+  return { controls, takeActions, takeWheelThrottle, takeClick };
 }
 
 function clampUnit(value) {
